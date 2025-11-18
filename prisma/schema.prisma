@@ -1,0 +1,154 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+enum UserRole {
+  CUSTOMER
+  MERCHANT
+  ADMIN
+}
+enum OrderStatus {
+  PENDING
+  SUCCESS
+}
+enum TransactionType {
+   CREDIT
+   DEBIT
+}
+enum StorageProviderName {
+  IMAGE_Kit
+}
+enum ReturnStatus {
+   PICKED
+   REFUND
+   PENDING
+}
+enum PaymentMethod {
+  CASH
+}
+model User {
+   id        BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+   name       String   @db.VarChar(255)
+   email      String   @unique @db.VarChar(255)
+   password   String   @db.VarChar(255)
+   role       UserRole
+   createdAt  DateTime @default(now()) @map("created_at")
+   isDeleted  Boolean  @default(false) @map("is_deleted") 
+   // Relations
+   orders Order[]
+   transactions UserTransaction[]  
+   products Product[]  @relation("MerchantProducts")
+   Asset Asset[]
+   @@map("users")
+}
+model Product {
+     id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+     merchantId    BigInt   @map("merchant_id")
+     name          String   @db.VarChar(255)
+     description   String
+     price         Decimal  @db.Decimal(8 , 2)
+     isDeleted     Boolean        @default(false) @map("is_deleted")
+
+     // relation 
+     orderProducts OrderProduct[]
+     returnedItems   ReturnedItem[]        
+     merchant User @relation("MerchantProducts" , fields: [merchantId] , references: [id])
+     @@map("products")
+     Asset Asset[]
+
+}
+model Order {
+     id            BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+     userId        BigInt      @map("user_id")
+     orderStatus   OrderStatus @map("order_status")
+     createdAt     DateTime    @default(now()) @map("created_at")
+     updatedAt     DateTime    @updatedAt @map("updated_at")
+
+     // relation
+     orderProducts OrderProduct[] 
+     orderReturns  OrderReturn[]      
+     user User @relation(fields: [userId] , references: [id])
+     transactions UserTransaction[]  
+
+     @@map("orders")
+}
+model OrderProduct {
+   orderId         BigInt   @map("order_id")       @db.UnsignedBigInt
+   productId       BigInt   @map("product_id")     @db.UnsignedBigInt
+   pricePerItem    Decimal  @map("price_per_item") @db.Decimal(8,2)
+   totalQuantity   Int      @map("total_quantity") @db.UnsignedInt 
+   
+
+   // relation
+   order   Order   @relation(fields: [orderId], references: [id])
+   product Product @relation(fields: [productId], references: [id])
+
+   @@id([orderId , productId])
+   @@map("order_product")
+}
+
+model UserTransaction {
+  id            BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
+  amount        Decimal           @db.Decimal(8,2) 
+  userId        BigInt            @map("user_id")
+  orderId       BigInt            @map("order_id") @db.UnsignedBigInt
+  type          TransactionType
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  orderReturnId   BigInt?           @map("order_return_id") @db.UnsignedBigInt  @unique
+  paymentMethod   PaymentMethod    @default(CASH) @map("payment_method")
+  // relation 
+  orderReturn   OrderReturn?   @relation(fields: [orderReturnId], references: [id])
+  order Order @relation(fields: [orderId] , references: [id])
+  user User @relation(fields: [userId] , references: [id])
+  @@map("user_transactions")
+}
+model OrderReturn {
+   id             BigInt            @id @default(autoincrement()) @db.UnsignedBigInt 
+   orderId        BigInt            @map("order_id") @db.UnsignedBigInt
+   status         ReturnStatus      @default(PENDING)
+   createdAt      DateTime          @default(now()) @map("created_at")
+   updatedAt      DateTime          @updatedAt @map("updated_at")
+   //relation 
+   orders           Order  @relation(fields: [orderId] , references: [id])
+   returnedItems    ReturnedItem[]    
+   transaction      UserTransaction []
+   @@map("order_returns")
+
+}   
+model ReturnedItem {
+  productId      BigInt           @map("product_id") @db.UnsignedBigInt
+  orderReturnId BigInt           @map("order_return_id") @db.UnsignedBigInt
+  quantity      Int              @db.UnsignedInt 
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  // relation
+  product Product          @relation(fields: [productId] , references: [id])
+  orderReturns OrderReturn          @relation(fields: [orderReturnId] , references: [id])
+  @@id([productId , orderReturnId])
+  @@map("return_items")
+}
+model Asset {
+  id                  BigInt  @id @default(autoincrement()) @db.UnsignedBigInt
+  storageProviderName StorageProviderName @default(IMAGE_Kit) @map("storage_provider_name")
+  fileId              String  @db.VarChar(255) 
+  url                 String  @db.VarChar(255)
+  fileType            String  @db.VarChar(255)
+  fileSizeInKB        Int                 @db.UnsignedInt
+  createdAt           DateTime @map("createdAt") @default(now())
+  ownerId             BigInt   @map("owner_id") @db.UnsignedBigInt
+  productId           BigInt   @map("product_id") @db.UnsignedBigInt
+  owner               User     @relation(fields: [ownerId], references: [id])
+  product             Product  @relation(fields: [productId] , references: [id])
+}
